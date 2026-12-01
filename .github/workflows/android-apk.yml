@@ -49,6 +49,11 @@ jobs:
           cp mobile/App.tsx app/App.tsx
           # Pure-JS app: legacy architecture avoids an NDK/C++ build and is far more reliable here.
           sed -i 's/^newArchEnabled=.*/newArchEnabled=false/' app/android/gradle.properties
+          # Maven Central sometimes rate-limits shared CI IPs with 429s; back off and retry.
+          {
+            echo 'systemProp.org.gradle.internal.repository.max.tentatives=5'
+            echo 'systemProp.org.gradle.internal.repository.initial.backoff=1000'
+          } >> app/android/gradle.properties
           cd app
           npm install --no-audit --no-fund
 
@@ -57,7 +62,14 @@ jobs:
         run: |
           set -o pipefail
           cd app/android
-          ./gradlew assembleRelease --no-daemon 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          for attempt in 1 2 3; do
+            if ./gradlew assembleRelease --no-daemon 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
+              exit 0
+            fi
+            echo "Gradle attempt $attempt failed; retrying in 20s" | tee -a "$RUNNER_TEMP/gradle.log"
+            sleep 20
+          done
+          exit 1
 
       - name: Collect APK
         if: success()

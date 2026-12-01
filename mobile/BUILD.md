@@ -16,15 +16,16 @@ server-side on Vercel.
 
 On every push to `main` (or a manual `workflow_dispatch`) the workflow:
 
-1. Sets up Node 20, JDK 17 and the Android SDK on `ubuntu-latest`.
+1. Sets up Node 20 and JDK 17 on `ubuntu-latest` and uses the runner's preinstalled Android SDK.
 2. Scaffolds a fresh React Native 0.76.5 project into `app/` (the generated native project is not
-   committed), copies `mobile/App.tsx` over `app/App.tsx`, and installs dependencies.
+   committed), copies `mobile/App.tsx` over `app/App.tsx`, switches off the C++ new architecture
+   (this is a pure-JS app), and installs dependencies.
 3. Builds a release APK with `./gradlew assembleRelease`. The React Native release build signs with
    the template debug keystore, so the APK is installable (not Play-Store signed).
 4. Uploads `out/tasklight.apk` as a build artifact and attaches it to a prerelease tagged
    `build-<run_number>`.
-5. On failure, opens an issue titled `APK build failed #<run_number>` with the tail of the Gradle
-   log and a link to the run.
+5. On failure, opens an issue titled `APK build failed #<run_number>` with the tail of the build
+   logs and a link to the run.
 
 ## Download the APK
 

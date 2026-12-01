@@ -27,15 +27,28 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Environment info
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            node -v
+            npm -v
+            java -version
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+            ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}" 2>&1 || true
+          } 2>&1 | tee "$RUNNER_TEMP/diag.log"
 
       - name: Scaffold React Native 0.76.5 app
         shell: bash
         run: |
           set -o pipefail
+          test -f mobile/App.tsx
           npx --yes @react-native-community/cli@latest init Tasklight --version 0.76.5 --directory app --skip-install --skip-git-init 2>&1 | tee "$RUNNER_TEMP/scaffold.log"
           cp mobile/App.tsx app/App.tsx
+          # Pure-JS app: legacy architecture avoids an NDK/C++ build and is far more reliable here.
+          sed -i 's/^newArchEnabled=.*/newArchEnabled=false/' app/android/gradle.properties
           cd app
           npm install --no-audit --no-fund
 
@@ -82,13 +95,15 @@ jobs:
             echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             echo
             echo '```'
-            if [ -f "$RUNNER_TEMP/gradle.log" ]; then
-              tail -n 150 "$RUNNER_TEMP/gradle.log" | tail -c 20000
-            elif [ -f "$RUNNER_TEMP/scaffold.log" ]; then
-              tail -n 150 "$RUNNER_TEMP/scaffold.log" | tail -c 20000
-            else
-              echo "No build log captured."
-            fi
+            for f in "$RUNNER_TEMP/diag.log" "$RUNNER_TEMP/scaffold.log" "$RUNNER_TEMP/gradle.log"; do
+              echo "### $f"
+              if [ -f "$f" ]; then
+                tail -n 150 "$f" | tail -c 20000
+              else
+                echo "(missing)"
+              fi
+              echo
+            done
             echo '```'
           } > issue-body.md
           gh issue create --title "APK build failed #${{ github.run_number }}" --body-file issue-body.md

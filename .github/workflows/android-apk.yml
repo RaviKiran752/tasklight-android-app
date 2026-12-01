@@ -1,0 +1,94 @@
+name: Build Tasklight APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Scaffold React Native 0.76.5 app
+        shell: bash
+        run: |
+          set -o pipefail
+          npx --yes @react-native-community/cli@latest init Tasklight --version 0.76.5 --directory app --skip-install --skip-git-init 2>&1 | tee "$RUNNER_TEMP/scaffold.log"
+          cp mobile/App.tsx app/App.tsx
+          cd app
+          npm install --no-audit --no-fund
+
+      - name: Build release APK
+        shell: bash
+        run: |
+          set -o pipefail
+          cd app/android
+          ./gradlew assembleRelease --no-daemon 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+
+      - name: Collect APK
+        if: success()
+        run: |
+          mkdir -p out
+          cp app/android/app/build/outputs/apk/release/app-release.apk out/tasklight.apk
+          ls -l out/tasklight.apk
+
+      - name: Upload APK artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tasklight-apk
+          path: out/tasklight.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Tasklight APK build ${{ github.run_number }}
+          prerelease: true
+          files: out/tasklight.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Open issue on failure
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo
+            echo '```'
+            if [ -f "$RUNNER_TEMP/gradle.log" ]; then
+              tail -n 150 "$RUNNER_TEMP/gradle.log" | tail -c 20000
+            elif [ -f "$RUNNER_TEMP/scaffold.log" ]; then
+              tail -n 150 "$RUNNER_TEMP/scaffold.log" | tail -c 20000
+            else
+              echo "No build log captured."
+            fi
+            echo '```'
+          } > issue-body.md
+          gh issue create --title "APK build failed #${{ github.run_number }}" --body-file issue-body.md
